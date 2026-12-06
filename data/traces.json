@@ -1,0 +1,108 @@
+{
+ "format": "rasterViewer-traces-1",
+ "note": "browser_visond, cowbird",
+ "traces": [
+  {
+   "name": "audio",
+   "label": "Audio (au)",
+   "unit": "",
+   "kind": "blocks",
+   "file": "audio_blocks.bin.part0",
+   "n": 324363008,
+   "t0": 0.0,
+   "dt": 3.3333333333333335e-05,
+   "fs": 30000,
+   "block": 32,
+   "n_blocks": 10136344,
+   "chunk": 131072,
+   "ylim": [
+    -32702.0,
+    32767.0
+   ],
+   "show": true,
+   "n_valid": 324363008,
+   "sum": 7374027504.0,
+   "description": "audioCh2.flac: 324,363,008 samples at 30000 Hz, 16-bit, one channel; the lane runs from the smallest sample to the largest",
+   "parts": [
+    "audio_blocks.bin.part0",
+    "audio_blocks.bin.part1",
+    "audio_blocks.bin.part2"
+   ],
+   "raw_pieces": "audio/a{n}.flac",
+   "raw_pad": 4,
+   "raw_codec": "flac"
+  },
+  {
+   "name": "spectrogram",
+   "label": "Spectrogram",
+   "unit": "kHz",
+   "kind": "spectrogram",
+   "file": "spec_l0.u8",
+   "n": 324363008,
+   "t0": 0.0,
+   "dt": 3.3333333333333335e-05,
+   "fs": 30000,
+   "window": 256,
+   "hop": 128,
+   "n_bins": 129,
+   "bin_hz": 117.1875,
+   "pool": 8,
+   "piece": 4096,
+   "levels": [
+    {
+     "file": "spec_l0.u8",
+     "frames": 2534086,
+     "hop": 128,
+     "pieces": "spec/l0/p{n}.u8",
+     "pad": 3
+    },
+    {
+     "file": "spec_l1.u8",
+     "frames": 316761,
+     "hop": 1024,
+     "pieces": "spec/l1/p{n}.u8",
+     "pad": 2
+    },
+    {
+     "file": "spec_l2.u8",
+     "frames": 39596,
+     "hop": 8192,
+     "pieces": "spec/l2/p{n}.u8",
+     "pad": 1
+    },
+    {
+     "file": "spec_l3.u8",
+     "frames": 4950,
+     "hop": 65536,
+     "pieces": "spec/l3/p{n}.u8",
+     "pad": 1
+    },
+    {
+     "file": "spec_l4.u8",
+     "frames": 619,
+     "hop": 524288,
+     "pieces": "spec/l4/p{n}.u8",
+     "pad": 1
+    }
+   ],
+   "db": [
+    31.0,
+    62.80000000000001
+   ],
+   "store": [
+    -7.099999999999994,
+    105.2
+   ],
+   "percentiles": [
+    95,
+    99.9
+   ],
+   "ylim": [
+    0.0,
+    15.0
+   ],
+   "show": true,
+   "description": "Hann window of 256 samples (8.5 ms), a frame every 128 samples (4.27 ms), each frame's mean taken off, power in dB; colors from the 95th to the 99.9th percentile of the whole recording (31.0 to 62.8 dB); a column of the page is the average power of its frames"
+  }
+ ]
+}
