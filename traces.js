@@ -766,6 +766,39 @@ const Traces = (() => {
     return vis.map((tr, i) => ({ tr, R: { x: layout.x, y: i * (lh + LANE_GAP), w: layout.w, h: lh } }));
   }
 
+  // The lane's name: to the left of the lane, with its unit on a second line (a lane has the room
+  // where the window is wide); in a narrow window (compactView) inside the lane's top left corner, on one line.
+  function laneName(g, tr, R, px, ink, ink2, withUnit) {
+    if (compactView()) {
+      const text = withUnit && tr.unit ? `${tr.label} (${tr.unit})` : tr.label;
+      g.font = "10px Arial"; g.textAlign = "left"; g.textBaseline = "top";
+      const w = g.measureText(text).width;
+      g.fillStyle = "rgba(255,255,255,0.78)"; g.fillRect(R.x + 2, R.y + 2, w + 6, 13);
+      g.fillStyle = ink2; g.fillText(text, R.x + 5, R.y + 4);
+      g.textAlign = "right"; g.textBaseline = "middle";    // the state the lane's tick labels expect
+      return;
+    }
+    g.textAlign = "right"; g.textBaseline = "middle";
+    const two = withUnit && R.h >= 30 && tr.unit;
+    g.font = "12px Arial"; g.fillStyle = ink;
+    g.fillText(tr.label, px - 40, R.y + R.h / 2 - (two ? 7 : 0));
+    if (two) { g.font = "11px Arial"; g.fillStyle = ink2; g.fillText(`(${tr.unit})`, px - 40, R.y + R.h / 2 + 8); }
+  }
+  // What is under the pointer: right of the lane (room is there when the window is wide), in a narrow
+  // window inside the lane, at its right.
+  function readoutText(g, text, R, px, pw, ink) {
+    g.textBaseline = "middle"; g.font = "12px Arial";
+    if (compactView()) {
+      g.font = "10px Arial"; g.textAlign = "right";
+      const w = g.measureText(text).width;
+      g.fillStyle = "rgba(255,255,255,0.85)"; g.fillRect(px + pw - w - 8, R.y + R.h - 15, w + 6, 13);
+      g.fillStyle = ink; g.textBaseline = "top"; g.fillText(text, px + pw - 5, R.y + R.h - 13);
+      return;
+    }
+    g.textAlign = "left"; g.fillStyle = ink;
+    g.fillText(text, px + pw + 8, R.y + R.h / 2);
+  }
+
   function draw() {
     if (!cv || !layout.traceH) return;
     const { dpr, sw, x: px, w: pw } = layout, H = layout.traceH;
@@ -779,9 +812,7 @@ const Traces = (() => {
       tr.rect = R;
       if (tr.events) {                       // the sniff inhalations: marks, the rate range, a readout
         drawEvents(g, tr, R, vw);
-        g.textAlign = "right"; g.textBaseline = "middle";
-        g.font = "12px Arial"; g.fillStyle = ink;
-        g.fillText(tr.label, px - 40, R.y + R.h / 2);
+        laneName(g, tr, R, px, ink, ink2, false);
         if (tr.edges && R.h >= 24) {         // the rates at the bottom and top of the lane
           g.font = "10px Arial"; g.fillStyle = ink3; g.strokeStyle = ink3; g.lineWidth = 1;
           for (const [v, y, base] of [[tr.edges[tr.nBins], R.y, "top"], [tr.edges[0], R.y + R.h, "bottom"]]) {
@@ -792,18 +823,15 @@ const Traces = (() => {
         if (hx !== null) {
           const lines = eventsText(tr, eventsNear(tr, hx, R, vw)), lh = 13;
           g.textAlign = "left"; g.textBaseline = "middle"; g.font = "11px Arial"; g.fillStyle = ink;
-          lines.forEach((s, k) => g.fillText(s, px + pw + 8, R.y + R.h / 2 - lh * (lines.length - 1) / 2 + k * lh));
+          if (compactView()) readoutText(g, lines.join(" · "), R, px, pw, ink);
+          else lines.forEach((s, k) => g.fillText(s, px + pw + 8, R.y + R.h / 2 - lh * (lines.length - 1) / 2 + k * lh));
         }
         continue;
       }
       if (tr.spec) {                         // the spectrogram: ropa, a frequency axis, the frequency and level under the pointer
         drawSpectrogram(g, tr, R, vw);
         const [flo, fhi] = tr.ylim, fy = (v) => R.y + (fhi - v) / (fhi - flo) * R.h;
-        g.textAlign = "right"; g.textBaseline = "middle";
-        const two = R.h >= 30 && tr.unit;
-        g.font = "12px Arial"; g.fillStyle = ink;
-        g.fillText(tr.label, px - 40, R.y + R.h / 2 - (two ? 7 : 0));
-        if (two) { g.font = "11px Arial"; g.fillStyle = ink2; g.fillText(`(${tr.unit})`, px - 40, R.y + R.h / 2 + 8); }
+        laneName(g, tr, R, px, ink, ink2, true);
         g.font = "10px Arial"; g.fillStyle = ink3; g.strokeStyle = ink3; g.lineWidth = 1;
         if (R.h >= 24) {
           const ticks = [0, 5, 10, 15].filter((v) => v >= flo && v <= fhi);
@@ -815,20 +843,13 @@ const Traces = (() => {
           }
         }
         const q = hx !== null ? specReadout(tr, hx, hoverY, R, vw) : null;
-        if (q) {
-          g.textAlign = "left"; g.textBaseline = "middle"; g.font = "12px Arial"; g.fillStyle = ink;
-          g.fillText(q.text, px + pw + 8, R.y + R.h / 2);
-        }
+        if (q) readoutText(g, q.text, R, px, pw, ink);
         continue;
       }
       const P = drawLane(g, tr, R, vw);
       const [lo, hi] = tr.ylim, yOf = (v) => R.y + (hi - v) / (hi - lo) * R.h;
       // name and unit, and the values at the top, at zero and at the bottom of the lane
-      g.textAlign = "right"; g.textBaseline = "middle";
-      const two = R.h >= 30 && tr.unit;
-      g.font = "12px Arial"; g.fillStyle = ink;
-      g.fillText(tr.label, px - 40, R.y + R.h / 2 - (two ? 7 : 0));
-      if (two) { g.font = "11px Arial"; g.fillStyle = ink2; g.fillText(`(${tr.unit})`, px - 40, R.y + R.h / 2 + 8); }
+      laneName(g, tr, R, px, ink, ink2, true);
       g.font = "10px Arial"; g.fillStyle = ink3; g.strokeStyle = ink3; g.lineWidth = 1;
       const tick = (v, base) => {
         const y = yOf(v);
@@ -842,10 +863,9 @@ const Traces = (() => {
       if (hx !== null) {
         const q = valueAt(tr, P, hx, R, vw);
         if (P.aggregated) lineX = q.x;                       // the middle of the column that is read
-        g.textAlign = "left"; g.textBaseline = "middle"; g.font = "12px Arial"; g.fillStyle = ink;
         // a trace of blocks: the smallest to the largest sample under the pointer (its mean is near zero)
-        g.fillText(q.v === null ? "no data" : tr.blocks && q.lo !== null && q.lo !== undefined
-          ? `${fmtVal(q.lo)} to ${fmtVal(q.hi)}` : `${fmtVal(q.v)} ${tr.unit}`, px + pw + 8, R.y + R.h / 2);
+        readoutText(g, q.v === null ? "no data" : tr.blocks && q.lo !== null && q.lo !== undefined
+          ? `${fmtVal(q.lo)} to ${fmtVal(q.hi)}` : `${fmtVal(q.v)} ${tr.unit}`, R, px, pw, ink);
       }
     }
     const vline = (x, style) => {

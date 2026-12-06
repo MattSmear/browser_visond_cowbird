@@ -414,7 +414,9 @@ const VisondPlayer = (() => {
       gear.blur();
       panel.style.display = panel.style.display === "block" ? "none" : "block";
     });
-    panel.style.display = "block";       // open when the page opens (Matt, 2026-12-03); the button closes and opens it
+    // open when the page opens (Matt, 2026-12-03); the button closes and opens it. In a narrow window it
+    // would cover the picture, so there it starts closed.
+    panel.style.display = compactView() ? "none" : "block";
 
     const row = (label, ...els) => {
       const r = document.createElement("div"); r.className = "vrow";

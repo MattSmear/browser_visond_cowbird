@@ -13,6 +13,11 @@
 const DATA = "data/";
 let TOP = 52;                                 // (a ViSoND session, which has no overview strip, makes it smaller)
 const L = 150, RM = 118, BOT = 50;            // stage margins (CSS px) around the raster
+// A ViSoND page in a narrow window (a phone held upright; Matt, 2026-12-06: "the text takes too much space")
+// has smaller margins, the axis titles and track names left out, the lanes' names inside the lanes, the
+// colour bar narrow with no title, and a menu of fewer controls (visond_mode.js, index.html).
+const COMPACT_PX = 640, L_COMPACT = 52, RM_COMPACT = 44;
+function compactView() { return typeof VISOND !== "undefined" && !!VISOND && window.innerWidth < COMPACT_PX; }
 const OV_Y = 8, OV_H = 30;                      // overview strip (CSS px from stage top)
 const IS_MAC = /Mac/.test(navigator.platform || navigator.userAgent);
 
@@ -947,13 +952,14 @@ function computeLayout() {
   const stage = document.getElementById("stage");
   const dpr = window.devicePixelRatio || 1;
   const sw = stage.clientWidth, sh = stage.clientHeight;
-  const pw = Math.max(50, sw - L - RM), phAll = Math.max(50, sh - TOP - BOT);
+  const cp = compactView(), mL = cp ? L_COMPACT : L, mR = cp ? RM_COMPACT : RM;
+  const pw = Math.max(50, sw - mL - mR), phAll = Math.max(50, sh - TOP - BOT);
   const vp = VideoPanel.panel(phAll, sw);   // height for the video above the lanes (a ViSoND session; 0 without one)
   const tp = Traces.panel(phAll, phAll - vp.gap - vp.h);   // height for the behavioral traces under the raster
   const ph = phAll - vp.gap - vp.h - tp.gap - tp.h;
   const b = state.block;
   const W = Math.max(4, Math.floor(pw * dpr / b)), H = Math.max(4, Math.floor(ph * dpr / b));
-  const x0 = Math.round(L * dpr) / dpr, y0 = Math.round(TOP * dpr) / dpr;  // whole device px
+  const x0 = Math.round(mL * dpr) / dpr, y0 = Math.round(TOP * dpr) / dpr;  // whole device px
   // A ViSoND session stacks, from the top: the video (if it has one), the lanes (sniff signal,
   // sniffs per second), then the units. The original viewer puts its traces under the raster.
   const lanesTop = Math.round((TOP + vp.h + vp.gap) * dpr) / dpr;
@@ -1109,7 +1115,7 @@ function drawOverlay() {
       ctx.fillText(q.toLocaleString("en-US"), px - 16, yOf(q));
     if (VISOND) for (const sg of meta.segments) {      // name each track beside its band
       const ya = Math.max(py, yOf(sg.start)), yb = Math.min(py + ph, yOf(sg.end));
-      if (yb - ya >= 14) ctx.fillText(`track ${sg.probe + 1}`, px - 46, (ya + yb) / 2);
+      if (yb - ya >= 14 && !compactView()) ctx.fillText(`track ${sg.probe + 1}`, px - 46, (ya + yb) / 2);
     }
   } else {
     // probe and shank bands with labels; clicking a label (or band) zooms to it
@@ -1141,12 +1147,12 @@ function drawOverlay() {
     }
   }
   ctx.restore();
-  ctx.save(); ctx.translate(16, py + ph / 2); ctx.rotate(-Math.PI / 2);
+  if (!compactView()) { ctx.save(); ctx.translate(16, py + ph / 2); ctx.rotate(-Math.PI / 2);
   ctx.fillStyle = ink; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = "12px Arial";
   ctx.fillText(L.name === "rows" ? "Neuron (probe, shank, depth: shallow at top)"
     : L.name === "depth" ? `Position along shank, to scale (${DEPTH_H} µm per neuron; shallow at top)`
     : VISOND && L.axis ? L.axis : "Neuron, " + (L.axis || "Rastermap order"), 0, 0);
-  ctx.restore();
+  ctx.restore(); }
 
   // pinned tooltip: outline the cell it describes
   if (pinned) {
@@ -1156,7 +1162,7 @@ function drawOverlay() {
   }
 
   // colorbar
-  const s = state[state.mode], cx = px + pw + 18, cw = 14, over = state.spikes === "overlay";
+  const cp = compactView(), s = state[state.mode], cx = px + pw + (cp ? 6 : 18), cw = cp ? 8 : 14, over = state.spikes === "overlay";
   const lut = meta.colormaps[s.cmap];
   for (let i = 0; i < ph; i++) {
     const t = 1 - (i + 0.5) / ph, q = Math.round(t * 255);
@@ -1174,7 +1180,7 @@ function drawOverlay() {
     ctx.fillStyle = THEME.burst; ctx.fillText("B", cx + cw / 4, py - 2);
     ctx.fillStyle = THEME.tonic; ctx.fillText("T", cx + 3 * cw / 4, py - 2);
   }
-  ctx.font = "11px Arial"; ctx.fillStyle = ink2; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.font = (cp ? "10px" : "11px") + " Arial"; ctx.fillStyle = ink2; ctx.textAlign = "left"; ctx.textBaseline = "middle";
   const tick = (val, yy) => {
     ctx.strokeStyle = ink2; ctx.beginPath(); ctx.moveTo(cx + cw, yy); ctx.lineTo(cx + cw + 4, yy); ctx.stroke();
     ctx.fillText(fmtCbar(val), cx + cw + 7, yy);
@@ -1193,6 +1199,7 @@ function drawOverlay() {
   }
   // The label. A ViSoND session reads it downward, its bottom toward the bar (Matt, 2026-12-02:
   // "rotate the label 180 degrees so that its bottom faces the color bar"); the original reads upward.
+  if (cp) { ctx.fillStyle = ink2; ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("rate", cx + cw / 2 + 4, py - 3); Sonify.drawHead(ctx); return; }   // (the title is in Help)
   ctx.save(); ctx.translate(cx + cw + 62, py + ph / 2); ctx.rotate(VISOND ? Math.PI / 2 : -Math.PI / 2);
   ctx.fillStyle = ink; ctx.textAlign = "center"; ctx.font = "12px Arial";
   const what = { all: "firing rate", tonic: "tonic firing rate", burst: "burst-spike rate",

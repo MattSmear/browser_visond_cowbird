@@ -60,6 +60,16 @@ const VisondMode = {
     all.textContent = "All units"; all.title = "Show all units, keep time window (A)";
     document.getElementById("reset").title = "Whole session, all units (R)";
     document.getElementById("help").innerHTML = VisondMode.help();
+    // In a narrow window (index.html, viewer.js compactView) the options that choose how the picture is drawn
+    // sit behind a View button; Play, Sound settings, Speed and the zoom buttons stay.
+    for (const id of ["mode", "ymode", "spikes", "block", "vmin", "cmap", "epsWrap", "burstWrap"]) {
+      const el = document.getElementById(id), box = el && (el.id.endsWith("Wrap") ? el : el.closest("label"));
+      if (box) box.classList.add("vmore");
+    }
+    const more = document.createElement("button");
+    more.id = "vviewbtn"; more.textContent = "View"; more.title = "Show or hide the options that choose how the picture is drawn";
+    more.addEventListener("click", () => { more.blur(); document.body.classList.toggle("vopen"); });
+    document.getElementById("reset").before(more);
     // The menu bar wraps (see index.html): whenever its height changes, the plot area starts under it.
     const bar = document.getElementById("bar");
     new ResizeObserver(() => {
@@ -126,6 +136,10 @@ const VisondMode = {
   mark is one inhalation. Point at it to read the rate range, the note it plays and its time.
   The Spikes menu does not change the lanes.` : " The Spikes menu does not change the lanes."} Drag the bar under the lanes to resize them;
   right-click a lane to hide it.<br>
+  In a narrow window (a phone held upright) the page is drawn with less text: the options that choose how the picture
+  is drawn (Color by, Neurons, Spikes, Cell, Color range, Map) are behind the <b>View</b> button, each lane's name is
+  inside the lane, at its top left, what is under the pointer is inside the lane, at its right, the units have no axis title
+  or track names, and the color bar is titled <b>rate</b> (the firing rate that <b>Color by</b> chooses).<br>
   The view and the sound settings are saved in the address, so they can be bookmarked.`;
   },
 };
