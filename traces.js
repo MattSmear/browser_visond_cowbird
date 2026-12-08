@@ -55,6 +55,14 @@
 //     row of its sniff-rate bin (the fastest sniffing on top). It is the sniff track of the
 //     midimatrix as a piano roll. A mark means at least one inhalation of that bin in that
 //     screen column; zoomed in, each mark is one inhalation.
+//   - after those, a lane for each of VISOND.events (player.json "events": blinks, gaze shifts, any
+//     list of times): one row of marks, drawn like the sniff lane, from the list the player sounds
+//     (each mark plays one drum note; visond_player.js).
+//   - a session of piano-roll lanes (player.json "rolls": the electric fish) draws one lane for each, a mark
+//     for every event at its time, in its row (row 0 at the bottom), as long as its own note. With "raster":
+//     false the page has no units, and the lanes take all the height under the video.
+//   - a lane of events with "grows" (the Marks lane, visond_mode.js) is made at its first mark, below the others,
+//     and kept in step with its list (grow, called by the player); a loop's ends are drawn across the lanes.
 "use strict";
 
 const Traces = (() => {
@@ -396,16 +404,58 @@ const Traces = (() => {
 
   // The sniff inhalations of a ViSoND session as a lane of marks (see the top of this file).
   // sn is VISOND.sniff: times_s and bins of the sniff notes, n_bins, bin_edges_hz, note_ms.
-  function makeEvents(sn, style) {
-    return { name: "sniff_inhalations", label: "Sniffs per s", unit: "Hz", events: true,
-             t: sn.times_s, bins: sn.bins, n: sn.times_s.length, nBins: sn.n_bins,
-             edges: sn.bin_edges_hz || null, dur: sn.note_ms / 1000, ylim: [0, 1],
-             hidden: false, rect: null, info: {}, style };
+  // lane (optional): one of VISOND.events, which makes it a lane of one row (n_bins 1) with its own
+  // name, noun ("blink") and drum note.
+  function makeEvents(sn, style, lane = null) {
+    const tr = { name: "sniff_inhalations", label: "Sniffs per s", unit: "Hz", events: true,
+                 t: sn.times_s, bins: sn.bins, n: sn.times_s.length, nBins: sn.n_bins,
+                 edges: sn.bin_edges_hz || null, dur: sn.note_ms / 1000, ylim: [0, 1],
+                 hidden: false, rect: null, info: {}, style };
+    if (lane) Object.assign(tr, { name: "events_" + lane.key, key: lane.key, label: lane.label, unit: "", noun: lane.noun });
+    return tr;
   }
+  // The lane of one of VISOND.events: every mark in the one row, in the lane's color if it has one.
+  function makeEventLane(e, style) {
+    const n = e.times_s.length;
+    const sn = { times_s: e.times_s, bins: e.grows ? new Array(n).fill(0) : new Uint8Array(n), n_bins: 1, note_ms: e.note_ms };
+    return makeEvents(sn, e.color ? { ...style, line: e.color } : style, e);
+  }
+  // A lane the page makes itself (a lane of events with "grows": the marks), made at its first mark and kept in step
+  // with its list, which the player fills; its drawing is that list.
+  function grow(e) {
+    let tr = list.find((t) => t.name === "events_" + e.key);
+    const made = !tr;
+    if (made) { tr = makeEventLane(e, VisondMode.TRACE_STYLE); list.push(tr); }
+    while (tr.bins.length < e.times_s.length) tr.bins.push(0);
+    tr.n = e.times_s.length;
+    if (made) relayout(); else draw();
+    return tr;
+  }
+
+  // One piano-roll lane (VISOND.rolls): the sniff lane's drawing with this lane's own rows and note lengths,
+  // black on white. Its rows are rates (edges_hz: the fish) or named pitches (row_names, row_tags: behavior
+  // marked by hand).
+  function makeRoll(r) {
+    const durs = Float64Array.from(r.dur_ms, (ms) => ms / 1000);
+    const tr = makeEvents({ times_s: r.times_s, bins: r.rows, n_bins: r.n_rows, bin_edges_hz: r.edges_hz, note_ms: 0 },
+                          { ...VisondMode.TRACE_STYLE, line: "#111827" });
+    return Object.assign(tr, { name: "roll_" + r.key, key: r.key, label: r.label, roll: true, noun: r.noun || "pulse",
+                               names: r.row_names || null, tags: r.row_tags || null,
+                               durs, dur: durs.reduce((m, x) => Math.max(m, x), 0), vel: r.velocity });
+  }
+  // Where the names of a lane's rows go, beside the lane R: one at the middle of each row, row 0 at the bottom;
+  // none when a row is too low for its letters.
+  function rowTags(tr, R) {
+    const rh = R.h / tr.nBins;
+    return !tr.tags || rh < 9 ? [] : tr.tags.map((text, b) => ({ text, y: R.y + (tr.nBins - 1 - b) * rh + rh / 2 }));
+  }
+  const noUnits = () => !!VISOND && VISOND.raster === false;
 
   async function load() {
     await loadFile();
+    if (VISOND && VISOND.rolls) for (const r of VISOND.rolls) list.push(makeRoll(r));
     if (VISOND && VISOND.sniff) list.push(makeEvents(VISOND.sniff, VisondMode.TRACE_STYLE));
+    if (VISOND && VISOND.events) for (const e of VISOND.events) if (!e.grows) list.push(makeEventLane(e, VisondMode.TRACE_STYLE));
     if (VISOND) frac = fracDefault();
   }
 
@@ -630,14 +680,15 @@ const Traces = (() => {
     ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
     ctx.fillStyle = st.bg; ctx.fillRect(R.x, R.y, R.w, R.h);
     ctx.fillStyle = st.line;
-    const w = Math.max(1 / dpr, tr.dur / vw.span * R.w), gap = rh >= 4 ? 1 : 0, mh = Math.max(1 / dpr, rh - gap);
+    // (a piano-roll lane's marks are at least 2 x 2 CSS px, so that single pulses are seen as dots)
+    const least = tr.roll ? 2 : 1 / dpr, w = Math.max(least, tr.dur / vw.span * R.w), gap = rh >= 4 ? 1 : 0, mh = Math.max(least, rh - gap);
     const last = new Float64Array(n).fill(-Infinity);
     let drawn = 0;
     for (let i = lowerBound(tr.t, tL - tr.dur); i < tr.n && tr.t[i] <= tR; i++) {
       const b = tr.bins[i], x = Math.floor(xOfT(tr.t[i]) * dpr) / dpr;
       if (x === last[b]) continue;
       last[b] = x;
-      ctx.fillRect(x, R.y + (n - 1 - b) * rh + gap / 2, w, mh);
+      ctx.fillRect(x, R.y + (n - 1 - b) * rh + gap / 2, tr.durs ? Math.max(least, tr.durs[i] / vw.span * R.w) : w, mh);
       drawn++;
     }
     if (st.border) { ctx.strokeStyle = st.border; ctx.lineWidth = 1; ctx.strokeRect(R.x + 0.5, R.y + 0.5, R.w - 1, R.h - 1); }
@@ -648,12 +699,34 @@ const Traces = (() => {
   // Indices of the inhalations whose mark lies within tol CSS px of x (a position in the stage).
   function eventsNear(tr, x, R, vw, tol = 2) {
     const tOfX = (xx) => vw.t0 + (xx - R.x + vw.shift) / R.w * vw.span, out = [];
-    const b = tOfX(x + tol);
-    for (let i = lowerBound(tr.t, tOfX(x - tol) - tr.dur); i < tr.n && tr.t[i] <= b; i++) out.push(i);
+    const a = tOfX(x - tol), b = tOfX(x + tol);          // (tr.dur is the longest mark; tr.durs, each one's own)
+    for (let i = lowerBound(tr.t, a - tr.dur); i < tr.n && tr.t[i] <= b; i++) if (!tr.durs || tr.t[i] + tr.durs[i] >= a) out.push(i);
     return out;
   }
   // The lines of the readout for those inhalations.
   function eventsText(tr, idx) {
+    if (tr.roll && tr.names) {           // a lane of named rows: the row's words (or how many), from when to when
+      if (!idx.length) return [`no ${tr.noun} here`];
+      let from = Infinity, to = -Infinity;
+      for (const i of idx) { from = Math.min(from, tr.t[i]); to = Math.max(to, tr.t[i] + tr.durs[i]); }
+      return [idx.length > 1 ? `${idx.length} ${tr.noun}s` : tr.names[tr.bins[idx[0]]], `${from.toFixed(2)} to ${to.toFixed(2)} s`];
+    }
+    if (tr.roll) {                       // a piano-roll lane: the row's rates, the note, its loudness, the time
+      if (!idx.length) return [`no ${tr.noun} here`];
+      const hz = (x) => String(+x.toPrecision(3));
+      let lo = Infinity, hi = -Infinity;
+      for (const i of idx) { lo = Math.min(lo, tr.bins[i]); hi = Math.max(hi, tr.bins[i]); }
+      const range = `${hz(tr.edges[lo])} to ${hz(tr.edges[hi + 1])} Hz`;
+      if (idx.length > 1) return [`${idx.length} ${tr.noun}s`, range];
+      const i = idx[0], note = Sonify.rollNote ? Sonify.rollNote(tr.key, tr.bins[i]) : null;
+      return [range, ...(note ? [note === "no sound" ? note : `plays ${note}`] : []), `loudness ${tr.vel[i]} of 127`, `${tr.t[i].toFixed(3)} s`];
+    }
+    if (tr.noun) {                       // a lane of one row (VISOND.events): the noun, the note, the time
+      if (!idx.length) return [`no ${tr.noun} here`];
+      if (idx.length > 1) return [`${idx.length} ${tr.noun}s`];
+      const note = Sonify.eventNote ? Sonify.eventNote(tr.key) : null;
+      return [tr.noun, ...(note ? [`plays ${note}`] : []), `${tr.t[idx[0]].toFixed(3)} s`];
+    }
     if (!idx.length) return ["no inhalation here"];
     const fmt = (x) => String(+x.toPrecision(3));
     const range = (b0, b1) => tr.edges ? `${fmt(tr.edges[b0])} to ${fmt(tr.edges[b1 + 1])} Hz` : `bin ${b0} to ${b1}`;
@@ -675,6 +748,7 @@ const Traces = (() => {
   // plotH: the plot area's height, which the share is of; avail: what is left of it when a video
   // takes the top (the same as plotH when there is none).
   function panel(plotH, avail = plotH) {
+    if (noUnits()) return { gap: 0, h: Math.max(0, avail) };    // no units under them: the lanes take it all
     const n = visible().length;
     if (!n) return { gap: 0, h: 0 };
     const hMin = n * MIN_LANE + (n - 1) * LANE_GAP;          // every lane keeps some height
@@ -683,7 +757,7 @@ const Traces = (() => {
   }
 
   function setup() {
-    if (cv || (!list.length && !loadError)) return;
+    if (cv || (!list.length && !loadError && !VISOND)) return;     // (a ViSoND session may get a Marks lane later)
     const stage = document.getElementById("stage");
     cv = document.createElement("canvas");
     Object.assign(cv.style, { position: "absolute", left: "0", cursor: "crosshair", display: "none" });
@@ -739,7 +813,8 @@ const Traces = (() => {
   function place() {
     if (!cv) return;
     const { dpr, sw, x: px, w: pw } = layout, H = layout.traceH || 0;
-    cv.style.display = handle.style.display = H ? "block" : "none";
+    cv.style.display = H ? "block" : "none";
+    handle.style.display = H && !noUnits() ? "block" : "none";      // (nothing to divide the height with)
     if (H) {
       cv.width = Math.round(sw * dpr); cv.height = Math.round(H * dpr);
       Object.assign(cv.style, { top: layout.traceY + "px", width: sw + "px", height: H + "px" });
@@ -806,13 +881,19 @@ const Traces = (() => {
     const vw = { t0: state.t0, span: state.t1 - state.t0, shift: Sonify.shiftCss, dpr };
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, sw, H);
-    const hx = hoverX !== null && hoverX >= px && hoverX < px + pw ? hoverX : null;
+    const posing = !!VISOND && Sonify.posing;      // a saved clip's frame: no readout, no pointer line, no loop lines
+    const hx = hoverX !== null && hoverX >= px && hoverX < px + pw && !posing ? hoverX : null;
     let lineX = hx;
     for (const { tr, R } of lanes()) {
       tr.rect = R;
       if (tr.events) {                       // the sniff inhalations: marks, the rate range, a readout
         drawEvents(g, tr, R, vw);
         laneName(g, tr, R, px, ink, ink2, false);
+        for (const { text, y } of rowTags(tr, R)) {          // a lane of named rows: each row's name beside it
+          g.font = "10px Arial"; g.fillStyle = ink3; g.strokeStyle = ink3; g.lineWidth = 1;
+          g.beginPath(); g.moveTo(px - 4, y); g.lineTo(px, y); g.stroke();
+          g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(text, px - 7, y);
+        }
         if (tr.edges && R.h >= 24) {         // the rates at the bottom and top of the lane
           g.font = "10px Arial"; g.fillStyle = ink3; g.strokeStyle = ink3; g.lineWidth = 1;
           for (const [v, y, base] of [[tr.edges[tr.nBins], R.y, "top"], [tr.edges[0], R.y + R.h, "bottom"]]) {
@@ -872,6 +953,13 @@ const Traces = (() => {
       g.strokeStyle = style; g.lineWidth = 1;
       g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
     };
+    if (VISOND && Sonify.loopShown) {         // the loop's ends (viewer.js drawLoop draws them over the units)
+      g.fillStyle = THEME.loop;
+      for (const t of [Sonify.loopShown.a, Sonify.loopShown.b]) {
+        const x = px + (t - vw.t0) / vw.span * pw - vw.shift;
+        if (x >= px - 0.5 && x <= px + pw + 0.5) g.fillRect(x - 0.75, 0, 1.5, H);
+      }
+    }
     if (hx !== null) vline(lineX, THEME.hoverLine);
     if (Sonify.headX !== null) vline(Sonify.headX, THEME.head);
   }
@@ -1038,7 +1126,13 @@ const Traces = (() => {
       check("panel: lanes fill the panel and share the raster's left and right edges",
             L[0].R.y === 0 && Math.abs(last.y + last.h - layout.traceH) < 1e-6 && L.every(({ R }) => R.x === layout.x && R.w === layout.w),
             { traceH: layout.traceH, n: L.length });
-      if (VISOND) {            // a ViSoND session: lanes at the top of the plot, the raster under them, the axis last
+      if (noUnits()) {
+        check("panel: no units: the lanes run from under the video down to the time axis, and no raster is shown",
+              Math.abs(layout.traceY - Math.round((TOP + layout.videoH + layout.videoGap) * layout.dpr) / layout.dpr) < 1e-6 &&
+              Math.abs(layout.axisY - (layout.traceY + layout.traceH)) < 1e-6 && layout.h === 0 && layout.traceH > 100 &&
+              getComputedStyle(document.getElementById("gl")).display === "none",
+              { traceY: layout.traceY, traceH: layout.traceH, axisY: layout.axisY, rasterH: layout.h });
+      } else if (VISOND) {            // a ViSoND session: lanes at the top of the plot, the raster under them, the axis last
         check("panel: sits above the raster, under the overview strip, and the time axis is under the raster",
               Math.abs(layout.traceY - Math.round((layout.videoY + layout.videoH + layout.videoGap) * layout.dpr) / layout.dpr) < 1e-6 &&
               layout.y >= layout.traceY + layout.traceH + GAP - 1e-6 && Math.abs(layout.axisY - (layout.y + layout.h)) < 1e-6,
@@ -1051,7 +1145,7 @@ const Traces = (() => {
       const hAll = layout.h;
       for (const t of list) t.hidden = true;
       computeLayout();
-      check("panel: with no trace shown it takes no height (the raster reaches the time axis)",
+      if (!noUnits()) check("panel: with no trace shown it takes no height (the raster reaches the time axis)",
             layout.traceH === 0 && layout.axisY === layout.y + layout.h && layout.h > hAll && cv.style.display === "none",
             { traceH: layout.traceH, rasterH: [hAll, layout.h] });
       list.forEach((t, i) => { t.hidden = was[i]; }); frac = wasFrac;
@@ -1097,10 +1191,128 @@ const Traces = (() => {
             near.includes(i) && one[0] === want && one[one.length - 1] === `${t[i].toFixed(3)} s` &&
             (empty === null || eventsText(lane, eventsNear(lane, empty, R, vw))[0] === "no inhalation here"),
             { near, one, want, empty });
-      const real = list.find((q) => q.events);
-      if (real) check("sniff lane: the page's lane is made from the very list the player sounds",
+      const real = list.find((q) => q.events && q.name === "sniff_inhalations");
+      if (real && VISOND.sniff) check("sniff lane: the page's lane is made from the very list the player sounds",
                       real.t === VISOND.sniff.times_s && real.bins === VISOND.sniff.bins && real.nBins === VISOND.sniff.n_bins,
                       { n: real.n });
+    }
+    // 7b. a lane of events (VISOND.events): one row, a mark at each time, the readout names the noun; the
+    // page's own lanes are made from the very lists the player sounds
+    {
+      const t = [];
+      for (let i = 0; i < 36; i++) t.push(0.1 + i * 0.12 + (i % 7) * 0.001);    // 12 px apart, marks 10 px wide: single and double hits both occur
+      const lane = makeEventLane({ key: "gaze", label: "Gaze shifts", noun: "gaze shift", times_s: t, note_ms: 100 },
+                                 { bg: "#ffffff", line: "#111827", border: null });
+      const c = document.createElement("canvas"); c.width = 500; c.height = 20;
+      const x = c.getContext("2d", { willReadFrequently: true });
+      const R = { x: 10, y: 2, w: 480, h: 16 }, vw = { t0: 0, span: 4.8, shift: 0, dpr: 1 };   // 100 px a second
+      const info = drawEvents(x, lane, R, vw);
+      const pix = (xx, yy) => Array.from(x.getImageData(xx, yy, 1, 1).data);
+      const dark = (p) => p[0] < 40 && p[1] < 50 && p[2] < 70, white = (p) => p[0] > 250 && p[1] > 250 && p[2] > 250;
+      let missing = 0;
+      for (const ti of t) if (!dark(pix(Math.floor(R.x + ti / vw.span * R.w) + 1, R.y + 8))) missing++;
+      const last = t[t.length - 1] + 0.1, firstEmpty = Math.ceil(R.x + last / vw.span * R.w) + 2;
+      let extra = 0, tried = 0;
+      for (let xx = firstEmpty; xx < R.x + R.w; xx++) { tried++; if (!white(pix(xx, R.y + 8))) extra++; }
+      check(`event lane: each of ${t.length} events is a mark in the one row, and ${tried} columns after the last are empty`,
+            missing === 0 && extra === 0 && info.drawn === t.length && lane.nBins === 1 && lane.noun === "gaze shift",
+            { missing, extra, drawn: info.drawn });
+      let bad = 0, kinds = new Set();
+      for (let xx = R.x; xx < R.x + R.w; xx += 3) {
+        const idx = eventsNear(lane, xx + 0.5, R, vw), lines = eventsText(lane, idx);
+        const tOf = (q) => (q - R.x) / R.w * vw.span, tol = 2 / R.w * vw.span;
+        const brute = t.filter((ti) => ti + 0.1 >= tOf(xx + 0.5) - tol && ti <= tOf(xx + 0.5) + tol).length;
+        const want0 = brute === 0 ? "no gaze shift here" : brute === 1 ? "gaze shift" : `${brute} gaze shifts`;
+        kinds.add(Math.min(brute, 2));
+        if (idx.length !== brute || lines[0] !== want0 || (brute === 1 && lines[lines.length - 1] !== `${t[idx[0]].toFixed(3)} s`)) bad++;
+      }
+      check("event lane: the readout says none, one (its time) or how many, against a count over the list", bad === 0 && kinds.size === 3, { bad, kinds: [...kinds] });
+      if (VISOND && VISOND.events && VISOND.events.some((e) => !e.grows || e.times_s.length)) {
+        const made = VISOND.events.filter((e) => !e.grows || e.times_s.length);     // (the Marks lane is made at its first mark)
+        const sameList = made.every((e) => { const q = list.find((l) => l.name === "events_" + e.key); return q && q.t === e.times_s && q.nBins === 1; });
+        check(`event lanes: the page's ${made.length} lane(s) are made from the very lists the player sounds`, sameList, { keys: made.map((e) => e.key) });
+      }
+    }
+    // 7d. the lane the page makes itself (the marks): made at the first mark, in step with its list as it grows
+    if (VISOND) {
+      const e = { key: "t_marks", label: "Made-up marks", noun: "mark", times_s: [], note_ms: 100, color: "#d9480f", grows: true };
+      const wasHidden = list.map((t) => t.hidden), before = list.length;
+      const noneYet = VISOND.events.filter((x) => x.grows && !x.times_s.length).every((x) => !list.some((t) => t.name === "events_" + x.key));
+      const add = (t) => { e.times_s.splice(lowerBound(e.times_s, t), 0, t); return grow(e); };
+      const lane = add(2.0);
+      const shown = lanes().find((l) => l.tr === lane), onScreen = !!shown && !lane.hidden && shown.R.h > 0 && layout.traceH > 0;
+      add(0.5); add(3.1);
+      const c = document.createElement("canvas"); c.width = 500; c.height = 20;
+      const x = c.getContext("2d", { willReadFrequently: true });
+      const R = { x: 10, y: 2, w: 480, h: 16 }, vw = { t0: 0, span: 4.8, shift: 0, dpr: 1 };
+      const info = drawEvents(x, lane, R, vw);
+      const pix = (xx) => Array.from(x.getImageData(xx, R.y + 8, 1, 1).data);
+      const orange = (p) => p[0] > 190 && p[1] > 40 && p[1] < 120 && p[2] < 50, white = (p) => p[0] > 250 && p[1] > 250 && p[2] > 250;
+      const at = (t) => Math.floor(R.x + t / vw.span * R.w) + 1;
+      check("marks lane: none before the first mark; then shown below the others with room of its own, each mark drawn at its time",
+            noneYet && onScreen && list.length === before + 1 && list[list.length - 1] === lane && lane.t === e.times_s && lane.n === 3 && info.drawn === 3 &&
+            e.times_s.join() === "0.5,2,3.1" && [0.5, 2.0, 3.1].every((t) => orange(pix(at(t)))) && white(pix(at(1.2))) && white(pix(at(4.0))) &&
+            eventsText(lane, [1])[0] === "mark",
+            { n: lane.n, drawn: info.drawn, times: e.times_s.join(), noneYet, onScreen });
+      list.splice(list.indexOf(lane), 1);
+      list.forEach((t, i) => { t.hidden = wasHidden[i]; });
+      relayout();
+    }
+    // 7c. a piano-roll lane: every event a mark at its time, in its row, as long as its own note; the readout;
+    // the page's own lanes are made from the very lists the player sounds
+    {
+      const n = 24, edges = Array.from({ length: n + 1 }, (_, i) => 7 * Math.pow(250, i / n));
+      const t = [], rowsT = [], dur = [], vel = [];
+      for (let i = 0; i < 150; i++) { t.push(0.1 + i * 0.031 + rnd() * 0.004); rowsT.push(Math.floor(rnd() * n)); dur.push(10 + rnd() * 15); vel.push(1 + Math.floor(rnd() * 127)); }
+      const lane = makeRoll({ key: "t", label: "Made up", n_rows: n, edges_hz: edges, times_s: t, rows: rowsT, velocity: vel, dur_ms: dur });
+      const c = document.createElement("canvas"); c.width = 1020; c.height = 100;
+      const x = c.getContext("2d", { willReadFrequently: true });
+      const R = { x: 10, y: 2, w: 1000, h: 96 }, vw = { t0: 0, span: 5, shift: 0, dpr: 1 };      // 200 px a second, 4 px a row
+      drawEvents(x, lane, R, vw);
+      const dark = (xx, yy) => { const p = x.getImageData(xx, yy, 1, 1).data; return p[0] < 60 && p[1] < 70 && p[2] < 90; };
+      let missing = 0, wide = 0;
+      for (let i = 0; i < t.length; i++) {
+        const x0 = Math.floor(R.x + t[i] / vw.span * R.w), yy = R.y + (n - 1 - rowsT[i]) * 4 + 1, w = dur[i] / 1000 / vw.span * R.w;
+        if (!dark(x0 + 1, yy)) missing++;
+        if (!dark(x0 + Math.floor(w) - 1, yy)) wide++;                            // as long as its note: dark to near its end
+      }
+      check(`piano-roll lane: each of ${t.length} events is a mark at its time, in its row, as long as its own note`, missing === 0 && wide === 0, { missing, wide });
+      const i = 60, near = eventsNear(lane, R.x + (t[i] + dur[i] / 2000) / vw.span * R.w, R, vw, 0.5);
+      const text = eventsText(lane, [i]), hz = (v) => String(+v.toPrecision(3));
+      check("piano-roll lane: the readout names the event under the pointer: its row's rates, its loudness, its time",
+            near.includes(i) && text[0] === `${hz(edges[rowsT[i]])} to ${hz(edges[rowsT[i] + 1])} Hz` &&
+            text.includes(`loudness ${vel[i]} of 127`) && text[text.length - 1] === `${t[i].toFixed(3)} s` &&
+            eventsText(lane, [])[0] === "no pulse here" && eventsText(lane, [i, i + 1])[0] === "2 pulses", { near, text });
+      if (VISOND && VISOND.rolls) {
+        const same = VISOND.rolls.every((r) => { const q = list.find((l) => l.name === "roll_" + r.key);
+          return q && q.t === r.times_s && q.bins === r.rows && q.vel === r.velocity && q.nBins === r.n_rows && r.dur_ms.every((ms, k) => Math.abs(q.durs[k] - ms / 1000) < 1e-12); });
+        check(`piano-roll lanes: the page's ${VISOND.rolls.length} lanes are made from the very lists the player sounds`, same, { lanes: VISOND.rolls.map((r) => r.label) });
+      }
+      // a lane of named rows (behavior marked by hand): the readout gives the row's words and the note's start and
+      // end; the names beside the lane are at the middle of their rows, the first at the bottom
+      const named = makeRoll({ key: "n", label: "Made up", n_rows: 3, row_names: ["low row", "middle row", "top row"],
+                               row_tags: ["A2", "E3", "F3"], noun: "note", times_s: [1.0, 2.5, 4.0], rows: [2, 0, 1],
+                               velocity: [100, 100, 100], dur_ms: [500, 250, 125] });
+      const R3 = { x: 10, y: 2, w: 1000, h: 90 };
+      x.fillStyle = "#ffffff"; x.fillRect(0, 0, 1020, 100);
+      drawEvents(x, named, R3, vw);
+      const mid = (b) => R3.y + (3 - 1 - b) * 30 + 15, at = (t) => Math.floor(R3.x + t / vw.span * R3.w) + 2;
+      const tags = rowTags(named, R3);
+      check("named rows: each mark is drawn in its row, its readout gives that row's words and its start and end, and each row's name sits at its middle",
+            dark(at(1.0), mid(2)) && dark(at(2.5), mid(0)) && dark(at(4.0), mid(1)) && !dark(at(1.0), mid(0)) &&
+            eventsText(named, [0]).join("|") === "top row|1.00 to 1.50 s" && eventsText(named, [1, 2]).join("|") === "2 notes|2.50 to 4.13 s" &&
+            eventsText(named, [])[0] === "no note here" && tags.map((q) => q.text).join() === "A2,E3,F3" &&
+            tags.every((q, b) => Math.abs(q.y - mid(b)) < 1e-9) && rowTags(named, { ...R3, h: 20 }).length === 0 && rowTags(lane, R3).length === 0,
+            { text: eventsText(named, [1, 2]), tags });
+      if (VISOND && VISOND.rolls && VISOND.rolls.every((r) => r.row_names)) {
+        // the page's own words fit the room right of the lanes, and every row has its words and name
+        const m = document.createElement("canvas").getContext("2d"); m.font = "11px Arial";
+        const room = RM - 8, widest = VISOND.rolls.flatMap((r) => r.row_names).concat(["2650.12 to 2662.60 s"])
+          .reduce((a, s) => (m.measureText(s).width > m.measureText(a).width ? s : a), "");
+        check("named rows: the longest words of the readout fit beside the lanes, and every row has words and a name",
+              m.measureText(widest).width <= room && VISOND.rolls.every((r) => r.row_names.length === r.n_rows && r.row_tags.length === r.n_rows),
+              { widest, width: m.measureText(widest).width, room });
+      }
     }
     // 8. a trace of blocks, on samples made up here: the summaries, the columns drawn from the samples
     // and from the blocks, and the readout, each against a plain loop over the samples
@@ -1464,7 +1676,15 @@ const Traces = (() => {
              prefetch: (a, b) => { a = Math.max(0, a); b = Math.min(t.n, b); if (b > a) for (const c of pieces(a, b)) if (!t.raw.cache.has(c)) requestPiece(t, c); } };
   }
 
-  return { load, setup, panel, place, draw, hit, hideAt, toHash, fromHash, test, audioTest, audio,
+  // For a saved clip (visond_clip.js): the lanes' canvas; whether a piece of a lane's file (the audio's samples,
+  // the spectrogram) is on its way, the lane drawing again when it comes; why one could not be loaded, if so; and
+  // retry, so that one failed request does not stop every later clip.
+  const canvas = () => cv;
+  const retry = () => { for (const t of list) { if (t.raw) t.raw.failed = null; if (t.spec) { t.failed = null; t.key = null; } } };
+  const pending = () => list.some((t) => (t.raw && t.raw.pending.size > 0) || (t.spec && t.pending.size > 0));
+  const failed = () => list.map((t) => (t.raw && t.raw.failed) || (t.spec && t.failed)).find(Boolean) || null;
+
+  return { load, setup, panel, place, draw, hit, hideAt, toHash, fromHash, test, audioTest, audio, grow, canvas, pending, failed, retry,
            get count() { return list.length; },
            get debug() { return { list, frac, lanes: lanes(), aggregate, lanePath, drawLane, valueAt,
                                   drawEvents, eventsNear, eventsText, rawWindow, makeBlocksTrace, specColumns, specPiece, specReadout }; } };
