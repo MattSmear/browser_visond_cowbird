@@ -1,0 +1,106 @@
+{
+ "format": "rasterViewer-traces-1",
+ "note": "browser_visond, cowbird",
+ "traces": [
+  {
+   "name": "audio",
+   "label": "Audio (au)",
+   "unit": "",
+   "kind": "blocks",
+   "file": "audio_blocks.bin.part0",
+   "n": 16036500,
+   "t0": 0.0,
+   "dt": 3.3333333333333335e-05,
+   "fs": 30000,
+   "block": 32,
+   "n_blocks": 501141,
+   "chunk": 131072,
+   "ylim": [
+    -32702.0,
+    32767.0
+   ],
+   "show": true,
+   "n_valid": 16036500,
+   "sum": 329022381.0,
+   "description": "16,036,500 samples at 30000 Hz: the recording's song bouts, back to back",
+   "parts": [
+    "audio_blocks.bin.part0"
+   ],
+   "raw_pieces": "audio/a{n}.flac",
+   "raw_pad": 3,
+   "raw_codec": "flac"
+  },
+  {
+   "name": "spectrogram",
+   "label": "Spectrogram",
+   "unit": "kHz",
+   "kind": "spectrogram",
+   "file": "spec_l0.u8",
+   "n": 16036500,
+   "t0": 0.0,
+   "dt": 3.3333333333333335e-05,
+   "fs": 30000,
+   "window": 256,
+   "hop": 128,
+   "n_bins": 129,
+   "bin_hz": 117.1875,
+   "pool": 8,
+   "piece": 4096,
+   "levels": [
+    {
+     "file": "spec_l0.u8",
+     "frames": 125286,
+     "hop": 128,
+     "pieces": "spec/l0/p{n}.u8",
+     "pad": 2
+    },
+    {
+     "file": "spec_l1.u8",
+     "frames": 15661,
+     "hop": 1024,
+     "pieces": "spec/l1/p{n}.u8",
+     "pad": 1
+    },
+    {
+     "file": "spec_l2.u8",
+     "frames": 1958,
+     "hop": 8192,
+     "pieces": "spec/l2/p{n}.u8",
+     "pad": 1
+    },
+    {
+     "file": "spec_l3.u8",
+     "frames": 245,
+     "hop": 65536,
+     "pieces": "spec/l3/p{n}.u8",
+     "pad": 1
+    },
+    {
+     "file": "spec_l4.u8",
+     "frames": 31,
+     "hop": 524288,
+     "pieces": "spec/l4/p{n}.u8",
+     "pad": 1
+    }
+   ],
+   "db": [
+    31.0,
+    62.80000000000001
+   ],
+   "store": [
+    -100.0,
+    105.7
+   ],
+   "percentiles": [
+    95,
+    99.9
+   ],
+   "ylim": [
+    0.0,
+    15.0
+   ],
+   "show": true,
+   "description": "Hann window of 256 samples (8.5 ms), a frame every 128 samples (4.27 ms), each frame's mean taken off, power in dB; colors from the 95th to the 99.9th percentile of the whole recording (31.0 to 62.8 dB); a column of the page is the average power of its frames"
+  }
+ ]
+}

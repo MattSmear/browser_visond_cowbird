@@ -17,6 +17,9 @@ for its track). Each unit's colors run from its own 5th percentile firing rate (
 
 - Zoom time with the mouse wheel; pan by dragging; click a spot to read it. **Help** lists the rest.
 - **Play** scrolls the picture and plays a note for each spike. **Speed** sets how fast, compared with real time.
+- **Show**: the whole recording, or only its song bouts: for each marked song, 2 s before its start to 2 s after
+  it, with a white gap between bouts; the time axis counts within each bout, and the units are sorted by similarity
+  worked out from the bouts alone (`data/bouts/`).
 - **Sound settings**: **Song** plays the recording's own sound with the picture (at the Speed chosen, so slower
   is lower in pitch), and **Spike notes** switches the notes of the spikes off. Also volume, scale, key, how many
   notes the units share, an instrument for each track, and how long the notes ring.
